@@ -1,6 +1,6 @@
 import { cached, fetchT, fmtDate } from '../http';
 import type { Source, Table } from '../types';
-import { sriLookup } from './sri';
+import { nombrePorId } from '../nombre';
 
 /**
  * Listas restrictivas de la UAFE.
@@ -170,15 +170,8 @@ export const uafe: Source = {
   officialUrl: 'https://www.uafe.gob.ec/resoluciones-de-la-onu-por-sanciones-o-exenciones-a-personas-naturales-o-juridicas/',
   supports: ['cedula', 'ruc', 'nombre'],
   async run(q) {
-    // Para cédula/RUC se toma el nombre del SRI; además se busca el número en los documentos listados.
-    let name = q.kind === 'nombre' ? q.value : '';
-    if (!name) {
-      try {
-        name = (await sriLookup(q.value))?.razonSocial ?? '';
-      } catch {
-        /* sin SRI: solo búsqueda por documento */
-      }
-    }
+    // Para cédula/RUC se toma el nombre del SRI (o de Guibis); además se busca el número en los documentos listados.
+    const name = await nombrePorId(q);
 
     const { generated, entries } = await loadList();
     const id = q.kind === 'nombre' ? '' : q.value.slice(0, 10);

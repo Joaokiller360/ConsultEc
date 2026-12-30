@@ -1,7 +1,7 @@
 import { cached, fetchT, fmtDate } from '../http';
 import { LEVEL_RANK, matchEntity, orgTokens, type MatchLevel } from '../match';
 import type { Field, Source, Table } from '../types';
-import { sriLookup } from './sri';
+import { nombrePorId } from '../nombre';
 
 /**
  * Superintendencia de Bancos (SB).
@@ -116,12 +116,12 @@ export const superbancos: Source = {
   officialUrl: NO_AUTORIZADAS[0].url,
   supports: ['cedula', 'ruc', 'nombre'],
   async run(q) {
-    const name = q.kind === 'nombre' ? q.value : ((await sriLookup(q.value).catch(() => null))?.razonSocial ?? '');
+    const name = await nombrePorId(q);
     const personal =
       'El registro crediticio (deudas y calificación) y el certificado de titulares de cuenta corriente (habilitado/inhabilitado por cheques protestados) ' +
       'solo los obtiene el propio titular, con usuario en appweb.superbancos.gob.ec.';
     if (!name) {
-      return { status: 'empty', summary: 'No hay nombre para cotejar (la cédula no tiene RUC).', note: personal };
+      return { status: 'empty', summary: 'No hay nombre para cotejar (no se pudo obtener a partir de la cédula).', note: personal };
     }
 
     const { noAut, bancos, updated } = await loadLists();

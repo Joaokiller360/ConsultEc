@@ -22,11 +22,22 @@ export async function fetchT(url: string, init: RequestInit = {}, ms = 15000): P
 
 /** Caché en memoria con TTL, para no golpear repetidamente las fuentes oficiales. */
 const store = new Map<string, { exp: number; val: unknown }>();
+/** Peticiones en curso: varias fuentes que piden lo mismo a la vez comparten una sola llamada. */
+const inflight = new Map<string, Promise<unknown>>();
 
 export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
   const hit = store.get(key);
   if (hit && hit.exp > Date.now()) return hit.val as T;
-  const val = await fn();
+  const pending = inflight.get(key);
+  if (pending) return pending as Promise<T>;
+  const p = fn();
+  inflight.set(key, p);
+  let val: T;
+  try {
+    val = await p;
+  } finally {
+    inflight.delete(key);
+  }
   store.set(key, { exp: Date.now() + ttlMs, val });
   if (store.size > 2000) {
     const now = Date.now();

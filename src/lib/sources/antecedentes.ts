@@ -2,6 +2,7 @@ import { audit, buildJsonRequest, loadConvenio, pick, str, unwrap, type Convenio
 import { fetchT, fmtDate } from '../http';
 import type { Query, Source } from '../types';
 import { antecedentes as manual } from './manual';
+import { agruparJuicios, consultarGuibis, GuibisNoDisponible, guibisActivo, tablaJuicios } from './guibis';
 
 /**
  * Antecedentes penales vía servicio web de CONVENIO (DINARDAP / Ministerio del Interior).
@@ -14,6 +15,8 @@ import { antecedentes as manual } from './manual';
 
 const config = () => loadConvenio('MDI_', { auditLog: 'logs/auditoria-antecedentes.jsonl' });
 export const convenioActivo = () => config() !== null;
+/** La tarjeta se consulta sola (convenio MDI o Guibis); si no, queda en modo manual. */
+export const antecedentesAutomatico = () => convenioActivo() || guibisActivo();
 
 /* ───────── adaptar a la especificación oficial ───────── */
 
@@ -70,7 +73,7 @@ export async function consultarConvenio(q: Query, meta: { ip?: string } = {}) {
 export const antecedentes: Source = {
   ...manual,
   async run(q) {
-    if (!convenioActivo()) return manual.run(q);
+    if (!convenioActivo()) return guibisActivo() ? viaGuibis(q) : manual.run(q);
 
     const r = await consultarConvenio(q, { ip: q.ip });
     if (!r.antecedentes) {
@@ -90,3 +93,38 @@ export const antecedentes: Source = {
     };
   },
 };
+
+async function viaGuibis(q: Query) {
+  let r;
+  try {
+    r = await consultarGuibis(q.value);
+  } catch (e) {
+    if (!(e instanceof GuibisNoDisponible)) throw e;
+    const m = await manual.run(q);
+    return { ...m, summary: `${e.message} Puedes obtener el certificado en el portal oficial.` };
+  }
+
+  const juicios = agruparJuicios(r.data);
+  const nombre = r.data.find((j) => j.nombre)?.nombre;
+  const fields = [nombre && { label: 'Nombre', value: nombre }, { label: 'Cédula', value: q.value }].filter(
+    (x): x is { label: string; value: string } => !!x,
+  );
+  const note =
+    'Causas penales registradas en la Función Judicial (vía Guibis). No reemplaza al certificado oficial del Ministerio del Interior, y ser parte de una causa no implica una condena.';
+
+  if (!juicios.length) {
+    return { status: 'empty' as const, summary: 'No registra causas penales en la Función Judicial.', fields, note };
+  }
+  const n = r.juicios || juicios.length;
+  return {
+    status: 'ok' as const,
+    summary: `Registra ${n} causa${n === 1 ? '' : 's'} penal${n === 1 ? '' : 'es'}.`,
+    stats: [
+      { label: 'Juicios', value: String(n) },
+      { label: 'Registros', value: String(r.total) },
+    ],
+    fields,
+    tables: [tablaJuicios(juicios)],
+    note,
+  };
+}

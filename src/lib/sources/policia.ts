@@ -1,7 +1,7 @@
 import { cached, fetchT, fmtDate } from '../http';
 import { LEVEL_RANK, matchLevel, nameTokens, type MatchLevel } from '../match';
 import type { Field, Source, Table } from '../types';
-import { sriLookup } from './sri';
+import { nombrePorId } from '../nombre';
 
 /**
  * Programa "Los Más Buscados" de la Policía Nacional.
@@ -102,11 +102,8 @@ function loadAll(): Promise<Wanted[]> {
   });
 }
 
-/** Nombre a cotejar: el escrito, o el del SRI si se buscó por cédula. */
-async function subjectName(q: { kind: string; value: string }) {
-  if (q.kind === 'nombre') return q.value;
-  return (await sriLookup(q.value).catch(() => null))?.razonSocial ?? '';
-}
+/** Nombre a cotejar: el escrito, o el del SRI / Guibis si se buscó por cédula. */
+const subjectName = (q: { kind: string; value: string }) => nombrePorId(q);
 
 export const policia: Source = {
   id: 'policia',
@@ -119,7 +116,7 @@ export const policia: Source = {
     if (!name) {
       return {
         status: 'empty',
-        summary: 'Las listas no tienen cédula y esta cédula no tiene RUC para obtener el nombre: busca por apellidos y nombres.',
+        summary: 'Las listas no tienen cédula y no se pudo obtener el nombre de esta cédula: busca por apellidos y nombres.',
       };
     }
 
@@ -191,7 +188,7 @@ export const interpol: Source = {
       status: 'manual',
       summary: name
         ? 'Busca en el portal de INTERPOL por apellidos y nombres, con nacionalidad Ecuador.'
-        : 'Esta cédula no tiene RUC para obtener el nombre: busca por apellidos y nombres.',
+        : 'No se pudo obtener el nombre de esta cédula: busca por apellidos y nombres.',
       fields: name ? [{ label: 'Nombre a buscar', value: name }] : undefined,
       note:
         'Solo se publican las notificaciones rojas que el país solicitante autoriza; muchas son reservadas. ' +

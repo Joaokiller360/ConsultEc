@@ -1,13 +1,13 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import { ORDER, SOURCES } from '../lib/sources';
-import { convenioActivo } from '../lib/sources/antecedentes';
+import { antecedentesAutomatico } from '../lib/sources/antecedentes';
 import { superciasConvenioActivo } from '../lib/sources/supercias';
 
 export const prerender = false; // refleja en tiempo real si el convenio está configurado
 
 const LINK_ONLY = new Set([
-  ...(convenioActivo() ? [] : ['antecedentes']),
+  ...(antecedentesAutomatico() ? [] : ['antecedentes']),
   ...(superciasConvenioActivo() ? [] : ['supercias']),
 ]);
 const catalog = SOURCES.map(({ id, name, institution, officialUrl, supports }) => ({
@@ -496,11 +496,17 @@ const catalog = SOURCES.map(({ id, name, institution, officialUrl, supports }) =
     );
   }
 
+  /** De dónde salió el nombre del encabezado: el SRI manda; si no tiene RUC, el de antecedentes. */
+  let subjectSource: 'sri' | 'antecedentes' | '' = '';
+
   function updateSubjectFromSri(r: SourceResult) {
     if (r.status !== 'ok' || !r.fields) return;
     const get = (l: string) => r.fields!.find((f) => f.label === l)?.value;
     const name = get('Razón social');
-    if (name) $('subject-name').textContent = name;
+    if (name) {
+      $('subject-name').textContent = name;
+      subjectSource = 'sri';
+    }
     const chips = $('subject-chips');
     chips.replaceChildren(
       ...[get('Estado'), get('Tipo'), get('Actividad principal')]
@@ -508,6 +514,16 @@ const catalog = SOURCES.map(({ id, name, institution, officialUrl, supports }) =
         .map((t) => h('span', { class: 'chip' }, t!.length > 60 ? t!.slice(0, 58) + '…' : t!)),
     );
     if (r.note?.startsWith('⚠')) chips.append(h('span', { class: 'chip warn' }, r.note.slice(2)));
+  }
+
+  function updateSubjectFromAntecedentes(r: SourceResult) {
+    const name = r.fields?.find((f) => f.label === 'Nombre')?.value;
+    if (!name || subjectSource === 'sri') return;
+    $('subject-name').textContent = name;
+    subjectSource = 'antecedentes';
+    const chips = $('subject-chips');
+    chips.querySelector('[data-from="antecedentes"]')?.remove();
+    chips.append(h('span', { class: 'chip', 'data-from': 'antecedentes' }, 'Sin RUC · nombre según la Función Judicial'));
   }
 
   /* ---------- consulta ---------- */
@@ -529,6 +545,7 @@ const catalog = SOURCES.map(({ id, name, institution, officialUrl, supports }) =
     $('subject-name').textContent = d.kind === 'nombre' ? d.value : 'Consultando…';
     $('subject-id').textContent = d.kind === 'nombre' ? '' : d.value;
     $('subject-chips').replaceChildren();
+    subjectSource = '';
 
     const ids = order[m];
     cards.replaceChildren(...ids.map((sid) => cardShell(meta(sid))));
@@ -559,8 +576,9 @@ const catalog = SOURCES.map(({ id, name, institution, officialUrl, supports }) =
         }
         if (sid === 'sri') {
           updateSubjectFromSri(r);
-          if (r.status !== 'ok' && d.kind !== 'nombre') $('subject-name').textContent = d.value;
+          if (!subjectSource && d.kind !== 'nombre') $('subject-name').textContent = d.value;
         }
+        if (sid === 'antecedentes' && d.kind === 'cedula') updateSubjectFromAntecedentes(r);
       }),
     );
     if (id === run) go.disabled = false;

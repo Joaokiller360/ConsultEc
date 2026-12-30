@@ -1,6 +1,6 @@
 import { cached, fetchT, fmtDate, money } from '../http';
 import type { Source, Table } from '../types';
-import { sriLookup } from './sri';
+import { nombrePorId } from '../nombre';
 
 export const SERCOP_API = 'https://datosabiertos.compraspublicas.gob.ec/PLATAFORMA/api';
 const YEARS_BACK = 5;
@@ -112,11 +112,7 @@ export const sercop: Source = {
   officialUrl: 'https://datosabiertos.compraspublicas.gob.ec/PLATAFORMA/',
   supports: ['cedula', 'ruc', 'nombre'],
   async run(q) {
-    let name = q.kind === 'nombre' ? q.value : null;
-    if (!name) {
-      const c = await sriLookup(q.value).catch(() => null);
-      name = c?.razonSocial ?? null;
-    }
+    let name = await nombrePorId(q);
     if (!name) {
       return {
         status: 'empty',
